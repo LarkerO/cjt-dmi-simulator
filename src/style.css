@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+:root {
+  /* TB/T 3569—2021 附录 D 表 D.1 标准 RGB 色彩 */
+  --dmi-white: rgb(255, 255, 255);
+  --dmi-black: rgb(0, 0, 0);
+  --dmi-grey: rgb(195, 195, 195);
+  --dmi-med-grey: rgb(150, 150, 150);
+  --dmi-dark-grey: rgb(85, 85, 85);
+  --dmi-bg: rgb(3, 17, 34);
+  --dmi-shadow: rgb(8, 24, 57);
+  --dmi-mrsp: rgb(10, 24, 70);
+  --dmi-pasp-dark: rgb(33, 49, 74);
+  --dmi-yellow: rgb(223, 223, 0);
+  --dmi-orange: rgb(234, 145, 0);
+  --dmi-red: rgb(191, 0, 2);
+  --dmi-green: rgb(1, 191, 0);
+  --dmi-blue: rgb(0, 102, 255);
+  --dmi-grid: rgb(28, 72, 88);
+  --dmi-bevel-light: rgb(52, 74, 106);
+  --dmi-bevel-btn-light: rgb(76, 100, 134);
+  --dmi-bevel-dark: rgb(0, 0, 0);
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: Arial, "Microsoft YaHei", sans-serif;
+}
+
+/* 非 4:3 留白区域的驾驶台背景主题 */
+.cab-bg-industrial {
+  background-color: #090d14;
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(28, 45, 72, 0.34) 0%, rgba(6, 9, 14, 0.96) 76%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.01) 0px,
+      rgba(255, 255, 255, 0.01) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+.cab-bg-matte {
+  background: radial-gradient(circle at center, #18202c 0%, #090c10 100%);
+}
+
+.cab-bg-pure {
+  background-color: #000000;
+}
+
+/*
+ * 严格固定 4:3 (640 × 480) 标准坐标系 + 分辨率自适应矢量缩放
+ * 6.4.1 字体规定：数字及字符采用 Arial，汉字采用宋体 (SimSun)
+ */
+.dmi-screen {
+  container-type: size;
+  aspect-ratio: 4 / 3;
+  --u: calc(var(--dmi-w, 640px) / 640);
+  background-color: var(--dmi-bg);
+  color: var(--dmi-white);
+  position: relative;
+  overflow: hidden;
+  font-family: Arial, "SimSun", "Songti SC", "NSimSun", serif;
+  font-variant-numeric: tabular-nums;
+}
+
+@supports (width: 1cqw) {
+  .dmi-screen {
+    --u: calc(100cqw / 640);
+  }
+}
+
+.dmi-num {
+  font-family: Arial, Helvetica, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 标准分区边界线 (1px 深色阴影 + 1px 浅色高光) */
+.dmi-cell {
+  background-color: var(--dmi-bg);
+  border-top: max(1px, calc(1 * var(--u))) solid var(--dmi-bevel-dark);
+  border-left: max(1px, calc(1 * var(--u))) solid var(--dmi-bevel-dark);
+  border-right: max(1px, calc(1 * var(--u))) solid var(--dmi-bevel-light);
+  border-bottom: max(1px, calc(1 * var(--u))) solid var(--dmi-bevel-light);
+  position: relative;
+  overflow: hidden;
+}
+
+/* F1~F8 标准凸起功能软键 */
+.dmi-btn {
+  background-color: var(--dmi-bg);
+  border-top: max(1px, calc(1.2 * var(--u))) solid var(--dmi-bevel-btn-light);
+  border-left: max(1px, calc(1.2 * var(--u))) solid var(--dmi-bevel-btn-light);
+  border-right: max(1px, calc(1.2 * var(--u))) solid var(--dmi-bevel-dark);
+  border-bottom: max(1px, calc(1.2 * var(--u))) solid var(--dmi-bevel-dark);
+  color: var(--dmi-white);
+  cursor: pointer;
+  transition: background-color 70ms ease;
+  position: relative;
+}
+
+.dmi-btn:hover:not(:disabled) {
+  background-color: var(--dmi-shadow);
+}
+
+.dmi-btn:active:not(:disabled),
+.dmi-btn.is-pressed {
+  background-color: rgb(2, 11, 24);
+  border-top-color: var(--dmi-bevel-dark);
+  border-left-color: var(--dmi-bevel-dark);
+  border-right-color: var(--dmi-bevel-btn-light);
+  border-bottom-color: var(--dmi-bevel-btn-light);
+}
+
+.dmi-btn:disabled {
+  color: var(--dmi-dark-grey);
+  cursor: not-allowed;
+}
+
+/* 随分辨率等比缩放的字号体系 (映射 640×480 基准像素) */
+.u-text-9  { font-size: calc(9 * var(--u)); line-height: 1.1; }
+.u-text-10 { font-size: calc(10 * var(--u)); line-height: 1.15; }
+.u-text-11 { font-size: calc(11 * var(--u)); line-height: 1.15; }
+.u-text-12 { font-size: calc(12 * var(--u)); line-height: 1.2; }
+.u-text-13 { font-size: calc(13 * var(--u)); line-height: 1.2; }
+.u-text-14 { font-size: calc(14 * var(--u)); line-height: 1.2; }
+.u-text-15 { font-size: calc(15 * var(--u)); line-height: 1.2; }
+.u-text-16 { font-size: calc(16 * var(--u)); line-height: 1.15; }
+.u-text-18 { font-size: calc(18 * var(--u)); line-height: 1.1; }
+.u-text-20 { font-size: calc(20 * var(--u)); line-height: 1.1; }
+.u-text-22 { font-size: calc(22 * var(--u)); line-height: 1.05; }
+.u-text-24 { font-size: calc(24 * var(--u)); line-height: 1.05; }
+
+/* 7.4 C1区 黄色闪烁边框 (1Hz) */
+@keyframes dmi-flash-border {
+  0%, 49.9% {
+    box-shadow: inset 0 0 0 max(2px, calc(2.5 * var(--u))) var(--dmi-yellow);
+  }
+  50%, 100% {
+    box-shadow: inset 0 0 0 max(2px, calc(2.5 * var(--u))) transparent;
+  }
+}
+
+.dmi-ack-flash {
+  animation: dmi-flash-border 1s infinite;
+}
+
+@keyframes dmi-signal-blink {
+  0%, 49.9% { opacity: 1; }
+  50%, 100% { opacity: 0.16; }
+}
+
+.dmi-lamp-flash {
+  animation: dmi-signal-blink 0.8s infinite;
+}
