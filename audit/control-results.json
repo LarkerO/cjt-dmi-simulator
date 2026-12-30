@@ -1,0 +1,30 @@
+{
+  "passed": true,
+  "unitTests": {
+    "tests": 52,
+    "pass": 52,
+    "fail": 0
+  },
+  "baseline": {
+    "seconds": 2400,
+    "completedRuns": 3,
+    "position": 21110.418594396833,
+    "speed": 102.02933585321337,
+    "missionComplete": false,
+    "emergency": false,
+    "trip": false
+  },
+  "approach": {
+    "seconds": 500,
+    "completedRuns": 1,
+    "position": 25196.076192476197,
+    "speed": 0,
+    "missionComplete": true,
+    "emergency": false,
+    "trip": false
+  },
+  "notes": [
+    "Original unsupported RSM capability removed; no release-speed authority is invented.",
+    "These are simulator regression results, not hardware or ATP certification."
+  ]
+}

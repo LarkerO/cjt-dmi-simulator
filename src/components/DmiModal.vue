@@ -1,301 +1,496 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { TRAIN_PRESETS, type ControlMode, type CtcsLevel } from '@/constants/dmiStandard'
-import type { DmiState, ModalType } from '@/composables/useDmiSimulator'
-import { dmiAudio } from '@/utils/dmiAudio'
-
+import { ref, watch, onMounted, onUnmounted } from "vue";
+import {
+  TRAIN_PRESETS,
+  type ControlMode,
+  type CtcsLevel,
+  type TrainPreset,
+} from "../constants/dmiStandard";
+import type { DmiState, ModalType } from "../composables/useDmiSimulator";
 const props = defineProps<{
-  modal: ModalType
-  state: DmiState
-}>()
-
+  modal: ModalType;
+  state: DmiState;
+  confirmEnabled: boolean;
+}>();
 const emit = defineEmits<{
-  (e: 'close'): void
-  (e: 'open', modal: ModalType): void
-  (e: 'mode', mode: ControlMode): void
-  (e: 'level', level: CtcsLevel): void
-  (e: 'brakeTest'): void
-  (e: 'message', zh: string, en?: string): void
-}>()
-
-const localDriverId = ref(props.state.driverId)
-const localTrainNumber = ref(props.state.trainNumber)
-const localLength = ref(props.state.trainLength)
-const localBrakePct = ref(props.state.brakePercentage)
-const localMaxSpeed = ref(props.state.maxSpeed)
-const localAxleLoad = ref(props.state.axleLoad)
-
-watch(() => props.modal, (m) => {
-  if (m === 'DRIVER_ID') localDriverId.value = props.state.driverId
-  if (m === 'TRAIN_NUMBER') localTrainNumber.value = props.state.trainNumber
-  if (m === 'TRAIN_DATA') {
-    localLength.value = props.state.trainLength
-    localBrakePct.value = props.state.brakePercentage
-    localMaxSpeed.value = props.state.maxSpeed
-    localAxleLoad.value = props.state.axleLoad
+  (e: "close"): void;
+  (e: "open", m: ModalType): void;
+  (e: "mode", m: ControlMode): void;
+  (e: "level", l: CtcsLevel): void;
+  (e: "brakeTest"): void;
+  (e: "confirm"): void;
+  (e: "trainData", data: TrainPreset): void;
+  (e: "identity", kind: "driver" | "train", value: string): void;
+  (e: "carrier", value: string): void;
+  (e: "rbc", id: string, phone: string): void;
+}>();
+const input = ref(""),
+  model = ref(""),
+  length = ref(209),
+  brake = ref(145),
+  speed = ref(350),
+  axle = ref(17);
+const selectedMode = ref<ControlMode | null>(null),
+  selectedLevel = ref<CtcsLevel | null>(null),
+  carrier = ref("1700-1"),
+  rbcId = ref(""),
+  rbcPhone = ref("");
+const rbcField = ref<"id" | "phone">("id");
+const versionPage = ref(0);
+watch(
+  () => props.modal,
+  (m) => {
+    input.value =
+      m === "DRIVER_ID"
+        ? props.state.driverId
+        : m === "TRAIN_NUMBER"
+          ? props.state.trainNumber
+          : "";
+    model.value = props.state.trainModel;
+    length.value = props.state.trainLength;
+    brake.value = props.state.brakePercentage;
+    speed.value = props.state.maxSpeed;
+    axle.value = props.state.axleLoad;
+    carrier.value = props.state.carrierFreq;
+    rbcId.value = props.state.rbcId;
+    rbcPhone.value = props.state.rbcPhone;
+    selectedMode.value = null;
+    selectedLevel.value = null;
+    versionPage.value = 0;
+  },
+  { immediate: true },
+);
+function preset(i: number) {
+  const p = TRAIN_PRESETS[i];
+  model.value = p.model;
+  length.value = p.length;
+  brake.value = p.brakePercentage;
+  speed.value = p.maxSpeed;
+  axle.value = p.axleLoad;
+}
+function submit() {
+  if (props.modal === "TRAIN_DATA")
+    emit("trainData", {
+      model: model.value,
+      length: Number(length.value),
+      brakePercentage: Number(brake.value),
+      maxSpeed: Number(speed.value),
+      axleLoad: Number(axle.value),
+    });
+  else if (props.modal === "DRIVER_ID" || props.modal === "TRAIN_NUMBER")
+    emit(
+      "identity",
+      props.modal === "DRIVER_ID" ? "driver" : "train",
+      input.value,
+    );
+  else if (props.modal === "MODE_SELECT" && selectedMode.value)
+    emit("mode", selectedMode.value);
+  else if (props.modal === "LEVEL_SELECT" && selectedLevel.value)
+    emit("level", selectedLevel.value);
+  else if (props.modal === "CARRIER_FREQ") emit("carrier", carrier.value);
+  else if (props.modal === "RBC_DATA") emit("rbc", rbcId.value, rbcPhone.value);
+  else emit("confirm");
+}
+function key(event: Event) {
+  const i = (event as CustomEvent<number>).detail,
+    m = props.modal;
+  if (m === "MAIN_MENU") {
+    const menus: ModalType[] = [
+      "DRIVER_ID",
+      "TRAIN_NUMBER",
+      "TRAIN_DATA",
+      "MODE_SELECT",
+      "LEVEL_SELECT",
+      "CARRIER_FREQ",
+      "BRAKE_TEST",
+    ];
+    if (i >= 1 && i <= 7) emit("open", menus[i - 1]);
+    return;
   }
-})
-
-function appendDigit(target: 'driver' | 'train', ch: string) {
-  dmiAudio.playKeyClick()
-  if (target === 'driver') {
-    if (ch === 'DEL') localDriverId.value = localDriverId.value.slice(0, -1)
-    else if (localDriverId.value.length < 8) localDriverId.value += ch
-  } else {
-    if (ch === 'DEL') localTrainNumber.value = localTrainNumber.value.slice(0, -1)
-    else if (localTrainNumber.value.length < 8) localTrainNumber.value += ch
+  if (i === 6) {
+    submit();
+    return;
   }
+  if (i === 7) {
+    if (m === "RBC_DATA") {
+      if (rbcField.value === "id") rbcId.value = rbcId.value.slice(0, -1);
+      else rbcPhone.value = rbcPhone.value.slice(0, -1);
+    } else input.value = input.value.slice(0, -1);
+  }
+  if (
+    m === "TRAIN_DATA" &&
+    props.state.trainLength < 300 &&
+    (i === 1 || i === 2)
+  )
+    preset(i === 1 ? 0 : 1);
+  if (m === "MODE_SELECT") {
+    if (i === 1) selectedMode.value = "SH";
+    if (i === 2) selectedMode.value = "OS";
+    if (i === 3 && props.state.level === "CTCS 3") selectedMode.value = "CS";
+  }
+  if (m === "LEVEL_SELECT") {
+    if (i === 1)
+      selectedLevel.value =
+        props.state.level === "CTCS 3" ? "CTCS 3" : "CTCS 2";
+    if (i === 2)
+      selectedLevel.value =
+        props.state.level === "CTCS 3" ? "CTCS 2" : "CTCS 0";
+  }
+  if (m === "CARRIER_FREQ" && (i === 1 || i === 2))
+    carrier.value = i === 1 ? "1700-1" : "1700-2";
+  if (m === "RBC_DATA" && (i === 1 || i === 2))
+    rbcField.value = i === 1 ? "id" : "phone";
+  if (m === "VERSION" && (i === 1 || i === 2)) versionPage.value = i - 1;
 }
-
-function saveDriverId() {
-  dmiAudio.playKeyClick()
-  props.state.driverId = localDriverId.value || '000000'
-  emit('message', `司机号已更新为 ${props.state.driverId}`, `Driver ID updated: ${props.state.driverId}`)
-  emit('close')
-}
-
-function saveTrainNumber() {
-  dmiAudio.playKeyClick()
-  props.state.trainNumber = localTrainNumber.value || 'G102'
-  emit('message', `车次号已注册为 ${props.state.trainNumber}`, `Train No updated: ${props.state.trainNumber}`)
-  emit('close')
-}
-
-function applyPreset(idx: number) {
-  dmiAudio.playKeyClick()
-  const p = TRAIN_PRESETS[idx]
-  props.state.trainModel = p.model
-  localLength.value = p.length
-  localBrakePct.value = p.brakePercentage
-  localMaxSpeed.value = p.maxSpeed
-  localAxleLoad.value = p.axleLoad
-}
-
-function saveTrainData() {
-  dmiAudio.playKeyClick()
-  props.state.trainLength = Number(localLength.value) || 209
-  props.state.brakePercentage = Number(localBrakePct.value) || 145
-  props.state.maxSpeed = Number(localMaxSpeed.value) || 350
-  props.state.axleLoad = Number(localAxleLoad.value) || 17
-  props.state.hasTrainData = true
-  emit('message', `列车数据已确认: ${props.state.trainLength}m / ${props.state.maxSpeed}km/h`, `Train data confirmed`)
-  emit('close')
-}
-
-function selectCarrier(freq: string) {
-  dmiAudio.playKeyClick()
-  props.state.carrierFreq = freq
-  emit('message', `载频切换为 ${freq} Hz`, `Carrier freq set to ${freq} Hz`)
-  emit('close')
-}
-
-const carrierOptions = ['1700-1', '1700-2', '2000-1', '2000-2', '2300-1', '2300-2', '2600-1', '2600-2']
+onMounted(() => window.addEventListener("dmi-form-key", key));
+onUnmounted(() => window.removeEventListener("dmi-form-key", key));
+const titles: Partial<Record<Exclude<ModalType, null>, string>> = {
+  MAIN_MENU: "主菜单",
+  DRIVER_ID: "司机号",
+  TRAIN_NUMBER: "车次号",
+  TRAIN_DATA: "列车数据",
+  CARRIER_FREQ: "载频",
+  MODE_SELECT: "模式",
+  LEVEL_SELECT: "等级",
+  BRAKE_TEST: "仿真制动测试",
+  SETTINGS: "显示设置",
+  START_CONFIRM: "启动确认",
+  RELEASE_CONFIRM: "缓解确认",
+  ACTION_CONFIRM: "操作确认",
+  VOLUME: "音量",
+  BRIGHTNESS: "亮度",
+  VERSION: "软件版本",
+  RBC_DATA: "RBC 数据",
+};
 </script>
-
 <template>
   <div
     v-if="modal"
-    class="absolute inset-0 z-40 flex items-center justify-center bg-black/55"
-    @click.self="emit('close')"
+    class="absolute inset-0 z-40 flex items-center justify-center bg-black/60"
+    data-testid="modal"
   >
-    <div class="w-[74%] max-h-[82%] bg-[#071d38] border-[calc(2*var(--u))] border-[#7aa0cf] shadow-2xl flex flex-col overflow-hidden">
-      <!-- 弹窗标题栏 -->
-      <div class="h-[calc(28*var(--u))] px-[calc(10*var(--u))] bg-[#0d2e56] border-b border-white/20 flex items-center justify-between">
-        <span class="u-text-13 font-bold text-white">
-          <template v-if="modal === 'MAIN_MENU'">主菜单</template>
-          <template v-else-if="modal === 'DRIVER_ID'">输入司机号</template>
-          <template v-else-if="modal === 'TRAIN_NUMBER'">输入车次号</template>
-          <template v-else-if="modal === 'TRAIN_DATA'">输入 / 确认列车数据</template>
-          <template v-else-if="modal === 'CARRIER_FREQ'">载频选择 (上行/下行)</template>
-          <template v-else-if="modal === 'MODE_SELECT'">模式选择</template>
-          <template v-else-if="modal === 'LEVEL_SELECT'">列控等级选择</template>
-          <template v-else-if="modal === 'BRAKE_TEST'">制动测试 (300T 标准流程)</template>
-          <template v-else-if="modal === 'SETTINGS'">DMI 亮度 / 音量 / 语言设置</template>
-        </span>
-        <button class="dmi-btn u-text-11 px-[calc(8*var(--u))] py-[calc(2*var(--u))]" @click="emit('close')">
-          ✕ 关闭
+    <div
+      class="dmi-dialog w-[82%] max-h-[94%] bg-[#031122] border-[calc(2*var(--u))] border-[#c3c3c3] flex flex-col overflow-hidden"
+    >
+      <div
+        class="flex justify-between items-center px-[calc(10*var(--u))] py-[calc(6*var(--u))] border-b border-[#555555] u-text-15 text-white"
+      >
+        <span>{{ titles[modal] }}</span><button
+          class="dmi-btn u-text-11 px-[calc(6*var(--u))]"
+          @click="emit('close')"
+        >
+          取消 F8
         </button>
       </div>
-
-      <!-- 弹窗主体 -->
-      <div class="flex-1 p-[calc(12*var(--u))] overflow-y-auto">
-        <!-- 主菜单 -->
-        <div v-if="modal === 'MAIN_MENU'" class="grid grid-cols-2 gap-[calc(8*var(--u))]">
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'DRIVER_ID')">1. 司机号 ({{ state.driverId }})</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'TRAIN_NUMBER')">2. 车次号 ({{ state.trainNumber }})</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'TRAIN_DATA')">3. 列车数据 ({{ state.trainLength }}m)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'MODE_SELECT')">4. 模式选择 ({{ state.mode }})</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'LEVEL_SELECT')">5. 等级选择 ({{ state.level }})</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'CARRIER_FREQ')">6. 载频选择 ({{ state.carrierFreq }})</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'BRAKE_TEST')">7. 制动测试</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('open', 'SETTINGS')">8. 亮度 / 音量设置</button>
-        </div>
-
-        <!-- 司机号输入 -->
-        <div v-else-if="modal === 'DRIVER_ID'" class="flex flex-col gap-[calc(10*var(--u))]">
-          <div class="bg-black border border-[#4a6a91] px-[calc(10*var(--u))] py-[calc(6*var(--u))] flex items-center justify-between">
-            <span class="u-text-11 text-[#969696]">司机号:</span>
-            <span class="dmi-num u-text-18 font-bold text-[#dfdf00] tracking-widest">{{ localDriverId || '_' }}</span>
-          </div>
-          <div class="grid grid-cols-5 gap-[calc(6*var(--u))]">
-            <button v-for="d in ['1','2','3','4','5','6','7','8','9','0']" :key="d" class="dmi-btn dmi-num py-[calc(8*var(--u))] u-text-14 font-bold" @click="appendDigit('driver', d)">{{ d }}</button>
-          </div>
-          <div class="flex gap-[calc(8*var(--u))]">
-            <button class="dmi-btn flex-1 py-[calc(8*var(--u))] u-text-12" @click="appendDigit('driver', 'DEL')">⌫ 删除</button>
-            <button class="dmi-btn flex-1 py-[calc(8*var(--u))] u-text-12 !bg-[#114223] !border-[#22a055] font-bold" @click="saveDriverId">✓ 确认</button>
-          </div>
-        </div>
-
-        <!-- 车次号输入 -->
-        <div v-else-if="modal === 'TRAIN_NUMBER'" class="flex flex-col gap-[calc(10*var(--u))]">
-          <div class="bg-black border border-[#4a6a91] px-[calc(10*var(--u))] py-[calc(6*var(--u))] flex items-center justify-between">
-            <span class="u-text-11 text-[#969696]">车次号:</span>
-            <span class="dmi-num u-text-18 font-bold text-[#dfdf00] tracking-widest">{{ localTrainNumber || '_' }}</span>
-          </div>
-          <div class="grid grid-cols-6 gap-[calc(5*var(--u))]">
-            <button v-for="c in ['G','D','C','A','Z','T']" :key="c" class="dmi-btn dmi-num py-[calc(6*var(--u))] u-text-12 font-bold text-[#dfdf00]" @click="appendDigit('train', c)">{{ c }}</button>
-          </div>
-          <div class="grid grid-cols-5 gap-[calc(5*var(--u))]">
-            <button v-for="d in ['1','2','3','4','5','6','7','8','9','0']" :key="d" class="dmi-btn dmi-num py-[calc(6*var(--u))] u-text-13 font-bold" @click="appendDigit('train', d)">{{ d }}</button>
-          </div>
-          <div class="flex gap-[calc(8*var(--u))]">
-            <button class="dmi-btn flex-1 py-[calc(7*var(--u))] u-text-12" @click="appendDigit('train', 'DEL')">⌫ 删除</button>
-            <button class="dmi-btn flex-1 py-[calc(7*var(--u))] u-text-12 !bg-[#114223] !border-[#22a055] font-bold" @click="saveTrainNumber">✓ 确认</button>
-          </div>
-        </div>
-
-        <!-- 列车数据 -->
-        <div v-else-if="modal === 'TRAIN_DATA'" class="flex flex-col gap-[calc(8*var(--u))]">
-          <div class="flex flex-wrap gap-[calc(4*var(--u))]">
+      <div
+        class="p-[calc(12*var(--u))] overflow-auto u-text-13 space-y-[calc(8*var(--u))]"
+      >
+        <template v-if="modal === 'DRIVER_ID' || modal === 'TRAIN_NUMBER'">
+          <input
+            v-model="input"
+            :aria-label="titles[modal]"
+            maxlength="8"
+            class="dmi-input w-full dmi-num u-text-18"
+          />
+          <div class="grid grid-cols-5 gap-[calc(4*var(--u))]">
             <button
-              v-for="(p, idx) in TRAIN_PRESETS"
-              :key="p.model"
-              class="dmi-btn px-[calc(6*var(--u))] py-[calc(3*var(--u))] u-text-10"
-              :class="{ '!border-[#dfdf00] !text-[#dfdf00]': state.trainModel === p.model }"
-              @click="applyPreset(idx)"
+              v-for="d in modal === 'TRAIN_NUMBER'
+                ? [
+                    'G',
+                    'D',
+                    'C',
+                    'Z',
+                    'T',
+                    '1',
+                    '2',
+                    '3',
+                    '4',
+                    '5',
+                    '6',
+                    '7',
+                    '8',
+                    '9',
+                    '0',
+                  ]
+                : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']"
+              :key="d"
+              class="dmi-btn py-[calc(6*var(--u))]"
+              @click="input = (input + d).slice(0, 8)"
             >
-              {{ p.model }}
+              {{ d }}
             </button>
           </div>
-          <div class="grid grid-cols-2 gap-[calc(8*var(--u))] u-text-12">
-            <label class="flex flex-col gap-[calc(2*var(--u))]">
-              <span class="text-[#969696] u-text-10">列车长度 (m)</span>
-              <input v-model.number="localLength" type="number" class="dmi-num bg-black border border-[#4a6a91] px-[calc(6*var(--u))] py-[calc(4*var(--u))] text-white font-bold u-text-12" />
-            </label>
-            <label class="flex flex-col gap-[calc(2*var(--u))]">
-              <span class="text-[#969696] u-text-10">最高允许速度 (km/h)</span>
-              <input v-model.number="localMaxSpeed" type="number" class="dmi-num bg-black border border-[#4a6a91] px-[calc(6*var(--u))] py-[calc(4*var(--u))] text-white font-bold u-text-12" />
-            </label>
-            <label class="flex flex-col gap-[calc(2*var(--u))]">
-              <span class="text-[#969696] u-text-10">制动百分比 (%)</span>
-              <input v-model.number="localBrakePct" type="number" class="dmi-num bg-black border border-[#4a6a91] px-[calc(6*var(--u))] py-[calc(4*var(--u))] text-white font-bold u-text-12" />
-            </label>
-            <label class="flex flex-col gap-[calc(2*var(--u))]">
-              <span class="text-[#969696] u-text-10">轴重 (t)</span>
-              <input v-model.number="localAxleLoad" type="number" class="dmi-num bg-black border border-[#4a6a91] px-[calc(6*var(--u))] py-[calc(4*var(--u))] text-white font-bold u-text-12" />
-            </label>
-          </div>
-          <button class="dmi-btn w-full py-[calc(8*var(--u))] u-text-12 !bg-[#114223] !border-[#22a055] font-bold mt-[calc(4*var(--u))]" @click="saveTrainData">
-            ✓ 确认列车数据
-          </button>
-        </div>
-
-        <!-- 载频选择 -->
-        <div v-else-if="modal === 'CARRIER_FREQ'" class="grid grid-cols-4 gap-[calc(8*var(--u))]">
           <button
-            v-for="f in carrierOptions"
-            :key="f"
-            class="dmi-btn dmi-num py-[calc(10*var(--u))] u-text-12 font-bold"
-            :class="{ '!border-[#dfdf00] !text-[#dfdf00]': state.carrierFreq === f }"
-            @click="selectCarrier(f)"
+            class="dmi-btn px-[calc(12*var(--u))]"
+            @click="input = input.slice(0, -1)"
           >
-            {{ f }}
+            删除 F7
           </button>
-        </div>
-
-        <!-- 模式选择 -->
-        <div v-else-if="modal === 'MODE_SELECT'" class="grid grid-cols-3 gap-[calc(8*var(--u))]">
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('mode', 'FS')">完全 (FS)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('mode', 'PS')">部分 (PS)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold text-[#dfdf00]" @click="emit('mode', 'OS')">目视 (OS)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('mode', 'SH')">调车 (SH)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold text-[#ea9100]" @click="emit('mode', 'CO')">引导 (CO)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold text-[#01bf00]" @click="emit('mode', 'CS')">机信 (CS)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('mode', 'SB')">待机 (SB)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold text-[#ff4d4f]" @click="emit('mode', 'TR')">冒进 (TR)</button>
-          <button class="dmi-btn py-[calc(10*var(--u))] u-text-12 font-bold" @click="emit('mode', 'IS')">隔离 (IS)</button>
-        </div>
-
-        <!-- 等级选择 -->
-        <div v-else-if="modal === 'LEVEL_SELECT'" class="grid grid-cols-3 gap-[calc(10*var(--u))]">
-          <button
-            class="dmi-btn dmi-num py-[calc(16*var(--u))] u-text-14 font-bold"
-            :class="{ '!border-[#dfdf00] !text-[#dfdf00]': state.level === 'CTCS 3' }"
-            @click="emit('level', 'CTCS 3')"
+        </template>
+        <template v-else-if="modal === 'TRAIN_DATA'">
+          <div
+            v-if="state.trainLength < 300"
+            class="flex gap-[calc(8*var(--u))]"
           >
-            CTCS 3
-          </button>
-          <button
-            class="dmi-btn dmi-num py-[calc(16*var(--u))] u-text-14 font-bold"
-            :class="{ '!border-[#dfdf00] !text-[#dfdf00]': state.level === 'CTCS 2' }"
-            @click="emit('level', 'CTCS 2')"
-          >
-            CTCS 2
-          </button>
-          <button
-            class="dmi-btn dmi-num py-[calc(16*var(--u))] u-text-14 font-bold"
-            :class="{ '!border-[#dfdf00] !text-[#dfdf00]': state.level === 'CTCS 0' }"
-            @click="emit('level', 'CTCS 0')"
-          >
-            CTCS 0
-          </button>
-        </div>
-
-        <!-- 制动测试 -->
-        <div v-else-if="modal === 'BRAKE_TEST'" class="flex flex-col gap-[calc(10*var(--u))] u-text-12">
-          <div class="bg-black/60 border border-white/15 p-[calc(10*var(--u))] space-y-[calc(4*var(--u))]">
-            <div>当前状态：
-              <span
-                class="font-bold"
-                :class="state.brakeTestState === 'PASSED' ? 'text-[#01bf00]' : state.brakeTestState === 'TESTING' ? 'text-[#dfdf00]' : 'text-[#c3c3c3]'"
-              >
-                {{ state.brakeTestState === 'PASSED' ? '制动测试成功' : state.brakeTestState === 'TESTING' ? '正在执行常用/紧急制动回路自检...' : '未测试 (待机静止时可执行)' }}
-              </span>
-            </div>
-            <div class="u-text-10 text-[#969696]">注：参照 300T 标准化操作手册，发车前执行制动测试以确认列控常用/紧急制动输出正常。</div>
-          </div>
-          <button
-            class="dmi-btn py-[calc(10*var(--u))] u-text-13 font-bold !bg-[#114223] !border-[#22a055]"
-            :disabled="state.brakeTestState === 'TESTING'"
-            @click="emit('brakeTest')"
-          >
-            开始制动测试
-          </button>
-        </div>
-
-        <!-- 显示与声音设置 -->
-        <div v-else-if="modal === 'SETTINGS'" class="flex flex-col gap-[calc(10*var(--u))] u-text-12">
-          <div class="flex items-center justify-between gap-[calc(10*var(--u))]">
-            <span>屏幕亮度 ({{ state.brightness }}%)</span>
-            <input v-model.number="state.brightness" type="range" min="30" max="100" class="w-[55%]" />
-          </div>
-          <div class="flex items-center justify-between gap-[calc(10*var(--u))]">
-            <span>提示音量 ({{ state.volume }}%)</span>
-            <input v-model.number="state.volume" type="range" min="0" max="100" class="w-[55%]" @input="dmiAudio.volume = state.volume / 100" />
-          </div>
-          <div class="flex items-center justify-between">
-            <span>中文语音播报</span>
-            <button class="dmi-btn px-[calc(12*var(--u))] py-[calc(4*var(--u))] u-text-11" @click="state.voiceEnabled = !state.voiceEnabled; dmiAudio.voiceEnabled = state.voiceEnabled">
-              {{ state.voiceEnabled ? '已开启' : '已关闭' }}
+            <button class="dmi-btn p-[calc(6*var(--u))]" @click="preset(0)">
+              8辆 F1</button
+            ><button class="dmi-btn p-[calc(6*var(--u))]" @click="preset(1)">
+              16辆 F2
             </button>
           </div>
-          <div class="flex items-center justify-between">
-            <span>界面语言</span>
-            <button class="dmi-btn px-[calc(12*var(--u))] py-[calc(4*var(--u))] u-text-11" @click="state.lang = state.lang === 'zh' ? 'en' : 'zh'">
-              {{ state.lang === 'zh' ? '中文' : 'English' }}
+          <div class="grid grid-cols-2 gap-[calc(8*var(--u))]">
+            <label class="col-span-2"
+              >车型<input
+                v-model="model"
+                class="dmi-input w-full"
+                aria-label="车型"
+            /></label>
+            <label
+              >长度 (50～500 m)<input
+                v-model.number="length"
+                class="dmi-input w-full"
+                type="number"
+                min="50"
+                max="500"
+                aria-label="列车长度"
+            /></label>
+            <label
+              >最高速度 (40～350)<input
+                v-model.number="speed"
+                class="dmi-input w-full"
+                type="number"
+                min="40"
+                max="350"
+                aria-label="最高速度"
+            /></label>
+            <label
+              >制动百分比 (50～200)<input
+                v-model.number="brake"
+                class="dmi-input w-full"
+                type="number"
+                min="50"
+                max="200"
+                aria-label="制动百分比"
+            /></label>
+            <label
+              >轴重 (10～25 t)<input
+                v-model.number="axle"
+                class="dmi-input w-full"
+                type="number"
+                min="10"
+                max="25"
+                aria-label="轴重"
+            /></label>
+          </div>
+          <p class="u-text-11 text-[#c3c3c3]">
+            待机停车时修改；确认后需要重新测试制动。
+          </p>
+        </template>
+        <template v-else-if="modal === 'MODE_SELECT'">
+          <div class="flex gap-[calc(8*var(--u))]">
+            <button
+              v-for="m in (state.level === 'CTCS 3'
+                ? ['SH', 'OS', 'CS']
+                : ['SH', 'OS']) as ControlMode[]"
+              :key="m"
+              class="dmi-btn p-[calc(12*var(--u))]"
+              :class="{ '!text-[#dfdf00]': selectedMode === m }"
+              @click="selectedMode = m"
+            >
+              {{ m === "SH" ? "调车" : m === "OS" ? "目视" : "机信" }}
             </button>
           </div>
-        </div>
+          <p>当前选择：{{ selectedMode ?? "请选择" }}</p>
+        </template>
+        <template v-else-if="modal === 'LEVEL_SELECT'">
+          <div class="flex gap-[calc(8*var(--u))]">
+            <button
+              v-for="l in (state.level === 'CTCS 3'
+                ? ['CTCS 3', 'CTCS 2']
+                : ['CTCS 2', 'CTCS 0']) as CtcsLevel[]"
+              :key="l"
+              class="dmi-btn p-[calc(12*var(--u))]"
+              :class="{ '!text-[#dfdf00]': selectedLevel === l }"
+              @click="selectedLevel = l"
+            >
+              {{ l }}
+            </button>
+          </div>
+          <p>当前选择：{{ selectedLevel ?? "请选择" }}</p>
+        </template>
+        <template v-else-if="modal === 'CARRIER_FREQ'">
+          <div class="flex gap-[calc(8*var(--u))]">
+            <button
+              class="dmi-btn p-[calc(8*var(--u))]"
+              @click="carrier = '1700-1'"
+            >
+              上行 F1</button
+            ><button
+              class="dmi-btn p-[calc(8*var(--u))]"
+              @click="carrier = '1700-2'"
+            >
+              下行 F2
+            </button>
+          </div>
+          <select v-model="carrier" class="dmi-input" aria-label="载频">
+            <option
+              v-for="f in [
+                '1700-1',
+                '1700-2',
+                '2000-1',
+                '2000-2',
+                '2300-1',
+                '2300-2',
+                '2600-1',
+                '2600-2',
+              ]"
+              :key="f"
+            >
+              {{ f }}
+            </option>
+          </select>
+        </template>
+        <template v-else-if="modal === 'RBC_DATA'">
+          <label
+            >RBC ID F1<input
+              v-model="rbcId"
+              class="dmi-input w-full"
+              maxlength="8"
+              aria-label="RBC ID"
+          /></label>
+          <label
+            >电话号码 F2<input
+              v-model="rbcPhone"
+              class="dmi-input w-full"
+              maxlength="16"
+              aria-label="RBC 电话号码"
+          /></label>
+        </template>
+        <template v-else-if="modal === 'BRAKE_TEST'">
+          <p>状态：{{ state.brakeTestState }}</p>
+          <p class="u-text-11">
+            常用输出 → 紧急输出 → 撤销输出，逐段检查仿真反馈。
+          </p>
+          <p>反馈：{{ state.brakeFeedback }}</p>
+        </template>
+        <template v-else-if="modal === 'START_CONFIRM'"
+          ><p>确认启动任务？</p>
+          <p class="u-text-11 text-[#c3c3c3]">
+            需要停车、有效列车数据及制动测试通过。
+          </p></template
+        >
+        <template v-else-if="modal === 'RELEASE_CONFIRM'"
+          ><p>
+            {{
+              state.brakeReleaseAllowed
+                ? "允许缓解，是否确认？"
+                : "尚未允许缓解"
+            }}
+          </p>
+          <p class="u-text-11">{{ state.ebReason }}</p></template
+        >
+        <template v-else-if="modal === 'ACTION_CONFIRM'"
+          ><p>{{ state.actionTitle }}</p></template
+        >
+        <template v-else-if="modal === 'VOLUME'"
+          ><p>音量：{{ state.volume }}%</p>
+          <button
+            class="dmi-btn p-[calc(8*var(--u))]"
+            @click="state.volume = Math.min(100, state.volume + 10)"
+          >
+            大 F1</button
+          ><button
+            class="dmi-btn p-[calc(8*var(--u))]"
+            @click="state.volume = Math.max(0, state.volume - 10)"
+          >
+            小 F2
+          </button></template
+        >
+        <template v-else-if="modal === 'BRIGHTNESS'"
+          ><p>亮度：{{ state.brightness }}%</p>
+          <button
+            class="dmi-btn p-[calc(8*var(--u))]"
+            @click="state.brightness = Math.min(100, state.brightness + 10)"
+          >
+            亮 F1</button
+          ><button
+            class="dmi-btn p-[calc(8*var(--u))]"
+            @click="state.brightness = Math.max(30, state.brightness - 10)"
+          >
+            暗 F2
+          </button></template
+        >
+        <template v-else-if="modal === 'VERSION'"
+          ><p>CJT DMI Simulator 1.1.0</p>
+          <p v-if="versionPage === 0">显示参考：TB/T 3569—2021</p>
+          <p v-else>离线教学仿真，控制参数为演示模型。</p>
+          <button
+            class="dmi-btn p-[calc(6*var(--u))]"
+            @click="versionPage = 1 - versionPage"
+          >
+            向上 / 向下
+          </button></template
+        >
+        <template v-else-if="modal === 'MAIN_MENU'"
+          ><div class="grid grid-cols-2 gap-[calc(8*var(--u))]">
+            <button
+              v-for="m in [
+                'DRIVER_ID',
+                'TRAIN_NUMBER',
+                'TRAIN_DATA',
+                'MODE_SELECT',
+                'LEVEL_SELECT',
+                'CARRIER_FREQ',
+                'BRAKE_TEST',
+                'SETTINGS',
+              ] as Exclude<ModalType, null>[]"
+              :key="m"
+              class="dmi-btn p-[calc(8*var(--u))]"
+              @click="emit('open', m)"
+            >
+              {{ titles[m] }}
+            </button>
+          </div></template
+        >
+        <template v-else-if="modal === 'SETTINGS'"
+          ><button
+            class="dmi-btn p-[calc(8*var(--u))]"
+            @click="emit('open', 'VOLUME')"
+          >
+            音量</button
+          ><button
+            class="dmi-btn p-[calc(8*var(--u))]"
+            @click="emit('open', 'BRIGHTNESS')"
+          >
+            亮度
+          </button></template
+        >
+        <p
+          v-if="state.messages[0]?.important"
+          class="u-text-11 text-[#dfdf00] whitespace-normal"
+          role="status"
+        >
+          {{ state.messages[0].textZh }}
+        </p>
+        <button
+          v-if="
+            ![
+              'MAIN_MENU',
+              'SETTINGS',
+              'VOLUME',
+              'BRIGHTNESS',
+              'VERSION',
+            ].includes(modal)
+          "
+          class="dmi-btn w-full py-[calc(8*var(--u))] text-white"
+          :disabled="
+            !confirmEnabled ||
+            (modal === 'BRAKE_TEST' && state.brakeTestState === 'TESTING')
+          "
+          @click="submit"
+        >
+          确定 F6
+        </button>
       </div>
     </div>
   </div>

@@ -7,52 +7,68 @@
  *   7.2.2.1: ≥1000m 精度 10m，<1000m 精度 1m
  * - A3 (54 × 24): 底部预留区
  */
-import { computed } from 'vue'
-import { targetDistanceToRatio, type ControlMode, type SupervisionZone } from '@/constants/dmiStandard'
+import { computed } from "vue";
+import {
+  targetDistanceToRatio,
+  type ControlMode,
+  type SupervisionZone,
+} from "@/constants/dmiStandard";
+import { speedPresentation, warningSquareRatio } from "@/core/supervision";
 
 const props = defineProps<{
-  targetDistance: number
-  supervisionZone: SupervisionZone
-  mode: ControlMode
-  overspeedWarn: boolean
-  brakeStatus: 'NONE' | 'SB' | 'EB'
-  brakeWarningIntensity: number // 0 ~ 1, 距常用制动介入的紧迫程度
-}>()
+  targetDistance: number;
+  supervisionZone: SupervisionZone;
+  mode: ControlMode;
+  overspeedWarn: boolean;
+  brakeStatus: "NONE" | "SB" | "EB";
+  brakeWarningIntensity: number; // 0 ~ 1, 距常用制动介入的紧迫程度
+  timeToIntervention: number;
+  currentSpeed: number;
+  permittedSpeed: number;
+  interventionSpeed: number;
+  continuousSupervision: boolean;
+}>();
 
-// 仅在 TSM/RSM 或 FS/PS 下存在目标降速时显示 A2 (7.2.2.3)
+// 仅在连续监控模式的 TSM 下显示 A2 (7.2.2.3)
 const showA2 = computed(() => {
-  if (props.mode !== 'FS' && props.mode !== 'PS') return false
-  return props.supervisionZone === 'TSM' || props.supervisionZone === 'RSM'
-})
+  if (props.mode !== "FS" && props.mode !== "PS") return false;
+  return props.continuousSupervision && props.supervisionZone === "TSM";
+});
 
 // 7.2.2.1 数值精度规则
 const formattedDistance = computed(() => {
-  const d = Math.max(0, props.targetDistance)
+  const d = Math.max(0, props.targetDistance);
   if (d >= 1000) {
-    return String(Math.floor(d / 10) * 10)
+    return String(Math.floor(d / 10) * 10);
   }
-  return String(Math.round(d))
-})
+  return String(Math.round(d));
+});
 
-const barRatio = computed(() => targetDistanceToRatio(props.targetDistance))
+const barRatio = computed(() => targetDistanceToRatio(props.targetDistance));
 
 // A1 制动预警方块颜色与尺寸 (7.2.1)
 const a1SquareColor = computed(() => {
-  if (props.brakeStatus === 'EB' || props.brakeStatus === 'SB') return '#bf0002'
-  if (props.overspeedWarn) return '#ea9100'
-  if (props.supervisionZone === 'TSM' && props.brakeWarningIntensity > 0) return '#dfdf00'
-  return ''
-})
+  return speedPresentation(
+    props.currentSpeed,
+    props.permittedSpeed,
+    props.interventionSpeed,
+    props.supervisionZone === "TSM",
+  ).needle;
+});
 
 const a1SquareSize = computed(() => {
-  if (!a1SquareColor.value) return 0
-  if (props.brakeStatus === 'EB' || props.brakeStatus === 'SB') return 32
-  if (props.overspeedWarn) return 24
-  // 随紧迫程度 10px -> 22px 增大
-  return Math.round(10 + Math.min(1, props.brakeWarningIntensity) * 12)
-})
+  if (!props.continuousSupervision) return 0;
+  return (
+    32 *
+    warningSquareRatio(
+      props.timeToIntervention,
+      10,
+      props.supervisionZone === "TSM",
+    )
+  );
+});
 
-const ticks = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
+const ticks = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
 </script>
 
 <template>
@@ -72,7 +88,9 @@ const ticks = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
     <!-- A2区: 54 × 222 (74%) 目标距离数字 + 白色对数光带 + 左侧白色刻度线 -->
     <div class="dmi-cell flex flex-col items-center" style="height: 74%">
       <!-- 上方目标距离数值 (7.2.2.1 白色 Arial) -->
-      <div class="w-full h-[calc(28*var(--u))] flex items-center justify-center">
+      <div
+        class="w-full h-[calc(28*var(--u))] flex items-center justify-center"
+      >
         <span
           v-if="showA2"
           class="dmi-num u-text-14 font-bold text-white tracking-tight"
@@ -83,7 +101,12 @@ const ticks = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
 
       <!-- 下方对数刻度尺与白色柱状光带 (7.2.2.2 无刻度数字，刻度在左侧，光带白色) -->
       <div class="flex-1 w-full px-[calc(4*var(--u))] pb-[calc(6*var(--u))]">
-        <svg v-if="showA2" class="w-full h-full block" viewBox="0 0 46 188" preserveAspectRatio="none">
+        <svg
+          v-if="showA2"
+          class="w-full h-full block"
+          viewBox="0 0 46 188"
+          preserveAspectRatio="none"
+        >
           <!-- 左侧白色刻度线 (0 ~ 1000m，不显示刻度数字) -->
           <g v-for="t in ticks" :key="t">
             <line
@@ -92,7 +115,9 @@ const ticks = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
               x2="24"
               :y2="180 - targetDistanceToRatio(t) * 172"
               stroke="#ffffff"
-              :stroke-width="t === 0 || t === 100 || t === 500 || t === 1000 ? 1.8 : 1.1"
+              :stroke-width="
+                t === 0 || t === 100 || t === 500 || t === 1000 ? 1.8 : 1.1
+              "
             />
           </g>
 

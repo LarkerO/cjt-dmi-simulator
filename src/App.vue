@@ -1,519 +1,524 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useDmiSimulator } from '@/composables/useDmiSimulator'
-import TargetDistanceBar from '@/components/TargetDistanceBar.vue'
-import SpeedGauge from '@/components/SpeedGauge.vue'
-import PlanningArea from '@/components/PlanningArea.vue'
-import DmiIcon from '@/components/DmiIcon.vue'
-import DmiModal from '@/components/DmiModal.vue'
-import SimControlPanel from '@/components/SimControlPanel.vue'
-
+import { ref, computed, onMounted, onUnmounted } from "vue";
+import { useDmiSimulator } from "./composables/useDmiSimulator";
+import TargetDistanceBar from "./components/TargetDistanceBar.vue";
+import SpeedGauge from "./components/SpeedGauge.vue";
+import PlanningArea from "./components/PlanningArea.vue";
+import DmiIcon from "./components/DmiIcon.vue";
+import DmiModal from "./components/DmiModal.vue";
+import SimControlPanel from "./components/SimControlPanel.vue";
+import BrakeStatusIcon from "./components/BrakeStatusIcon.vue";
+import RbcStatusIcon from "./components/RbcStatusIcon.vue";
+const controller = useDmiSimulator();
 const {
   state,
   softkeyLabels,
+  softkeyEnabled,
   visibleMessages,
   currentKilometerText,
   clockText,
   dateText,
   nextTrackCondition,
-  pushMessage,
-  triggerFlashAck,
-  requestModeChange,
-  requestLevelChange,
-  runBrakeTest,
-  triggerEmergencyBrake,
-  releaseBrake,
-  adjustScale,
-  scrollMessages,
-  simulateScenario,
-  handleSoftkey,
-  handleHardKey,
-} = useDmiSimulator()
-
-// 严格计算 4:3 屏幕最大可用尺寸，确保任意窗口分辨率下维持 4:3 比例且文字等比缩放
-const stageRef = ref<HTMLElement | null>(null)
-const screenWidth = ref(640)
-const screenHeight = ref(480)
-let ro: ResizeObserver | null = null
-
-function updateScreenSize() {
-  const el = stageRef.value
-  if (!el) return
-  const padX = state.showBezel ? 104 : 24
-  const padY = state.showBezel ? 84 : 24
-  const availW = Math.max(240, el.clientWidth - padX)
-  const availH = Math.max(180, el.clientHeight - padY)
-
-  if (availW / availH > 4 / 3) {
-    screenHeight.value = Math.floor(availH)
-    screenWidth.value = Math.floor((availH * 4) / 3)
-  } else {
-    screenWidth.value = Math.floor(availW)
-    screenHeight.value = Math.floor((availW * 3) / 4)
-  }
+} = controller;
+const stage = ref<HTMLElement | null>(null),
+  screenWidth = ref(640);
+let observer: ResizeObserver | null = null;
+function resize() {
+  if (!stage.value) return;
+  screenWidth.value = Math.max(
+    640,
+    Math.floor(
+      Math.min(
+        stage.value.clientWidth - (state.showBezel ? 130 : 32),
+        ((stage.value.clientHeight - (state.showBezel ? 120 : 32)) * 4) / 3,
+      ),
+    ),
+  );
 }
-
-onMounted(() => {
-  updateScreenSize()
-  if (stageRef.value && typeof ResizeObserver !== 'undefined') {
-    ro = new ResizeObserver(() => updateScreenSize())
-    ro.observe(stageRef.value)
-  }
-  window.addEventListener('resize', updateScreenSize)
-})
-
-onUnmounted(() => {
-  ro?.disconnect()
-  window.removeEventListener('resize', updateScreenSize)
-})
-
-const bgClass = computed(() => {
-  if (state.bgTheme === 'matte') return 'cab-bg-matte'
-  if (state.bgTheme === 'pure') return 'cab-bg-pure'
-  return 'cab-bg-industrial'
-})
-
+const screenHeight = computed(() => (screenWidth.value * 3) / 4);
 const screenStyle = computed(() => ({
   width: `${screenWidth.value}px`,
   height: `${screenHeight.value}px`,
-  '--dmi-w': `${screenWidth.value}px`,
+  "--dmi-w": `${screenWidth.value}px`,
   filter: `brightness(${state.brightness / 100})`,
-}))
-
-function togglePanel() {
-  state.showControlPanel = !state.showControlPanel
-  requestAnimationFrame(updateScreenSize)
+}));
+const cell = (x: number, y: number, w: number, h: number) => ({
+  position: "absolute" as const,
+  left: `calc(${x} * var(--u))`,
+  top: `calc(${y} * var(--u))`,
+  width: `calc(${w} * var(--u))`,
+  height: `calc(${h} * var(--u))`,
+});
+const blackedOut = computed(
+  () => state.level === "CTCS 3" && state.mode === "IS",
+);
+function hard(key: string) {
+  controller.handleHardKey(key);
 }
-
-function toggleBezel() {
-  state.showBezel = !state.showBezel
-  requestAnimationFrame(updateScreenSize)
-}
-
-const rbcIconName = computed(() => {
-  if (state.rbcStatus === 'OK') return 'RBC_OK'
-  if (state.rbcStatus === 'CONN') return 'RBC_CONN'
-  return 'RBC_ERR'
-})
-
-// C1 闪烁图标选择
-const ackIconName = computed(() => {
-  switch (state.pendingAck) {
-    case 'ACK_OS': return 'ACK_OS'
-    case 'ACK_SH': return 'ACK_SH'
-    case 'ACK_CO': return 'ACK_CO'
-    case 'ACK_LEVEL_C2':
-    case 'ACK_LEVEL_C3': return 'ACK_LEVEL'
-    case 'ACK_RELEASE': return 'BRAKE_REL'
-    default: return 'ACK_VIGILANCE'
+function keydown(e: KeyboardEvent) {
+  if (/^F[1-8]$/.test(e.key)) {
+    e.preventDefault();
+    controller.handleSoftkey(Number(e.key.slice(1)));
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    hard("ESC");
+  } else if (e.key === "Enter" && state.activeModal) {
+    e.preventDefault();
+    controller.handleSoftkey(6);
   }
-})
-
-const bottomHardKeys = [
-  { id: 'MENU', label: '主菜单' },
-  { id: 'BRIGHT-', label: '亮度-' },
-  { id: 'BRIGHT+', label: '亮度+' },
-  { id: 'VOL-', label: '音量-' },
-  { id: 'VOL+', label: '音量+' },
-  { id: 'REL', label: '缓解' },
-  { id: 'ALRT', label: '警惕/确认' },
-  { id: 'ESC', label: '取消' },
-]
+}
+onMounted(() => {
+  resize();
+  observer = new ResizeObserver(resize);
+  if (stage.value) observer.observe(stage.value);
+  window.addEventListener("keydown", keydown);
+});
+onUnmounted(() => {
+  observer?.disconnect();
+  window.removeEventListener("keydown", keydown);
+});
+const hardKeys = [
+  ["MENU", "主菜单"],
+  ["BRIGHT-", "亮度-"],
+  ["BRIGHT+", "亮度+"],
+  ["VOL-", "音量-"],
+  ["VOL+", "音量+"],
+  ["REL", "缓解"],
+  ["ALRT", "警惕/确认"],
+  ["ESC", "取消"],
+];
+const toggleBezel = () => {
+  state.showBezel = !state.showBezel;
+  requestAnimationFrame(resize);
+};
 </script>
-
 <template>
-  <div class="w-full h-full flex overflow-hidden relative" :class="bgClass">
-    <!-- 主显示舞台: 非 4:3 留白区域自动呈现驾驶台背景 -->
-    <main
-      ref="stageRef"
-      class="flex-1 h-full flex items-center justify-center relative overflow-hidden"
-    >
-      <!-- 右上角浮动快捷条 -->
-      <div class="absolute top-3 right-3 z-20 flex items-center gap-2">
-        <span class="hidden sm:inline text-[10px] text-slate-400/85 bg-black/45 border border-white/10 px-2 py-1 rounded tabular-nums">
-          4:3 · {{ screenWidth }}×{{ screenHeight }}
-        </span>
-        <button
-          class="text-[11px] px-2.5 py-1 rounded bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-slate-200 cursor-pointer backdrop-blur"
-          @click="toggleBezel"
-        >
-          {{ state.showBezel ? '纯屏 4:3' : '300T 硬件框' }}
-        </button>
-        <button
-          v-if="!state.showControlPanel"
-          class="text-[11px] px-2.5 py-1 rounded bg-sky-600/85 hover:bg-sky-500 border border-sky-400/50 text-white cursor-pointer backdrop-blur shadow"
-          @click="togglePanel"
-        >
-          ◂ 控制台
-        </button>
-      </div>
-
-      <!-- 300T / CR400BF 硬件外框 (右侧配对 F1~F8 物理按键，内部 LCD 严格 4:3) -->
+  <div
+    class="w-full h-full flex overflow-hidden"
+    :class="`cab-bg-${state.bgTheme}`"
+  >
+    <main ref="stage" class="flex-1 min-w-0 h-full overflow-auto relative">
       <div
-        class="transition-all duration-150 flex flex-col items-center justify-center"
-        :class="
-          state.showBezel
-            ? 'rounded-xl bg-gradient-to-b from-[#2e353f] via-[#1f242c] to-[#161a20] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)] border border-[#3d4654]'
-            : ''
-        "
+        class="flex flex-col items-center justify-center p-4"
+        :style="{
+          minWidth: `${screenWidth + (state.showBezel ? 130 : 32)}px`,
+          minHeight: `max(100%, ${screenHeight + 120}px)`,
+        }"
       >
-        <!-- 外框顶部铭牌 -->
-        <div
-          v-if="state.showBezel"
-          class="w-full flex items-center justify-between px-2 pb-2 text-[10px] text-slate-400 tracking-wider select-none"
-        >
-          <div class="flex items-center gap-2">
-            <span class="font-bold text-slate-200">CTCS-300T / CR400 DMI</span>
-            <span class="opacity-65">TB/T 3569—2021</span>
-          </div>
-          <div class="flex items-center gap-3">
-            <div class="flex items-center gap-1">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-              <span>PWR</span>
-            </div>
-            <div class="flex items-center gap-1">
-              <span
-                class="w-1.5 h-1.5 rounded-full"
-                :class="state.brakeStatus === 'EB' ? 'bg-red-500 shadow-[0_0_6px_#ef4444]' : state.overspeedWarn ? 'bg-amber-400' : 'bg-slate-600'"
-              />
-              <span>ALM</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 屏体 + 硬件右侧 F1~F8 物理键行 -->
-        <div class="flex items-stretch gap-2">
-          <!-- ========== 严格 4:3 (640 × 480) TB/T 3569—2021 标准显示屏 ========== -->
-          <div
-            class="dmi-screen shadow-[inset_0_0_0_2px_#000,0_0_0_1px_rgba(255,255,255,0.08)]"
-            :style="screenStyle"
+        <div class="flex gap-2 mb-3 text-xs text-slate-300 self-end">
+          <span class="py-1">{{ screenWidth }}×{{ screenHeight }} · 4:3</span>
+          <button class="px-2 py-1 bg-slate-800 rounded" @click="toggleBezel">
+            {{ state.showBezel ? "纯屏" : "硬件框" }}
+          </button>
+          <button
+            class="px-2 py-1 bg-slate-800 rounded"
+            @click="state.showControlPanel = !state.showControlPanel"
           >
-            <!-- 640×480 主分割: 左侧主显区 580px (90.625%) | 右侧 F1~F8 功能键 60px (9.375%) -->
-            <div class="w-full h-full flex">
-              <!-- ===== 左中主显区 (580 × 480) ===== -->
-              <div class="h-full flex flex-col" style="width: 90.625%">
-                <!-- 上部 A+B+C+D (580 × 350 = 72.9167%) -->
-                <div class="w-full flex" style="height: 72.9167%">
-                  <!-- 左侧 A+B+C (334 / 580 = 57.5862%) -->
-                  <div class="h-full flex flex-col" style="width: 57.5862%">
-                    <!-- A区 + B区 (334 × 300 = 85.7143% of 350) -->
-                    <div class="w-full flex" style="height: 85.7143%">
-                      <!-- A区: 54 / 334 = 16.1677% -->
-                      <div class="h-full" style="width: 16.1677%">
-                        <TargetDistanceBar
-                          :target-distance="state.targetDistance"
-                          :supervision-zone="state.supervisionZone"
-                          :mode="state.mode"
-                          :overspeed-warn="state.overspeedWarn"
-                          :brake-status="state.brakeStatus"
-                          :brake-warning-intensity="state.brakeWarningIntensity"
-                        />
-                      </div>
-
-                      <!-- B区: 280 / 334 = 83.8323% -->
-                      <div class="h-full" style="width: 83.8323%">
-                        <SpeedGauge
-                          :current-speed="state.currentSpeed"
-                          :permitted-speed="state.permittedSpeed"
-                          :target-speed="state.targetSpeed"
-                          :warning-speed="state.warningSpeed"
-                          :intervention-speed="state.interventionSpeed"
-                          :release-speed="state.releaseSpeed"
-                          :level="state.level"
-                          :mode="state.mode"
-                          :supervision-zone="state.supervisionZone"
-                          :overspeed-warn="state.overspeedWarn"
-                          :brake-status="state.brakeStatus"
-                          :upcoming-events="nextTrackCondition"
-                          :position-meters="state.positionMeters"
-                          :lang="state.lang"
-                        />
-                      </div>
-                    </div>
-
-                    <!-- C区: 补充驾驶信息区 (334 × 50 = 14.2857% of 350) -->
-                    <!-- 标准宽度: C8(54) + C2(37) + C3(37) + C4(37) + C1(58) + C5(37) + C6(37) + C7(37) = 334 -->
-                    <div class="w-full flex" style="height: 14.2857%">
-                      <!-- C8 (54px = 16.1677%): 列控等级文字 CTCS 3 / CTCS 2 / CTCS 0 (附录 J 表 J.1) -->
-                      <div class="h-full dmi-cell flex items-center justify-center" style="width: 16.1677%">
-                        <span class="dmi-num u-text-12 font-bold text-white tracking-tight whitespace-nowrap">
-                          {{ state.level }}
-                        </span>
-                      </div>
-
-                      <!-- C2 (37px = 11.0778%): 释放速度数字 / 预留 -->
-                      <div class="h-full dmi-cell flex items-center justify-center" style="width: 11.0778%">
-                        <span v-if="state.releaseSpeed > 0" class="dmi-num u-text-14 font-bold text-[#c3c3c3]">
-                          {{ state.releaseSpeed }}
-                        </span>
-                      </div>
-
-                      <!-- C3 (37px = 11.0778%): 常用/紧急制动图标 -->
-                      <div class="h-full dmi-cell flex items-center justify-center p-[calc(3*var(--u))]" style="width: 11.0778%">
-                        <DmiIcon v-if="state.brakeStatus === 'EB'" name="BRAKE_EB" size="calc(30 * var(--u))" />
-                        <DmiIcon v-else-if="state.brakeStatus === 'SB'" name="BRAKE_SB" size="calc(30 * var(--u))" />
-                      </div>
-
-                      <!-- C4 (37px = 11.0778%): 预留 -->
-                      <div class="h-full dmi-cell flex items-center justify-center" style="width: 11.0778%" />
-
-                      <!-- C1 (58px = 17.3653%): 待司机确认闪烁黄框区 (7.4.1) -->
-                      <button
-                        class="h-full dmi-cell flex flex-col items-center justify-center p-[calc(2*var(--u))] cursor-pointer"
-                        :class="{ 'dmi-ack-flash !bg-[#262000]': state.pendingAck }"
-                        style="width: 17.3653%"
-                        :disabled="!state.pendingAck"
-                        :title="state.pendingAck ? '点击确认' : 'C1 确认区'"
-                        @click="triggerFlashAck"
-                      >
-                        <template v-if="state.pendingAck">
-                          <DmiIcon :name="ackIconName" size="calc(24 * var(--u))" />
-                          <span class="u-text-9 text-[#dfdf00] font-bold leading-none mt-[calc(1*var(--u))] whitespace-nowrap">
-                            {{ state.pendingAckMessage }}
-                          </span>
-                        </template>
-                      </button>
-
-                      <!-- C5 / C6 / C7 (各 37px = 11.0778%) -->
-                      <div class="h-full dmi-cell flex items-center justify-center" style="width: 11.0778%">
-                        <span v-if="state.overspeedWarn" class="u-text-10 font-bold text-[#ea9100]">超速</span>
-                      </div>
-                      <div class="h-full dmi-cell flex items-center justify-center" style="width: 11.0778%" />
-                      <div class="h-full dmi-cell flex items-center justify-center" style="width: 11.0778%" />
-                    </div>
+            {{ state.showControlPanel ? "收起控制台" : "显示控制台" }}
+          </button>
+        </div>
+        <div
+          :class="
+            state.showBezel
+              ? 'p-3 rounded-xl border border-slate-600 bg-[#242a33] shadow-2xl'
+              : ''
+          "
+        >
+          <div
+            v-if="state.showBezel"
+            class="flex justify-between text-[10px] text-slate-300 pb-2"
+          >
+            <span>CTCS DMI · 教学仿真</span><span>TB/T 3569—2021 显示参考</span>
+          </div>
+          <div class="flex gap-2">
+            <div
+              class="dmi-screen"
+              :style="screenStyle"
+              data-testid="dmi-screen"
+            >
+              <div
+                v-if="blackedOut"
+                class="absolute inset-0 bg-black z-50"
+                data-testid="isolated-blackout"
+                aria-label="CTCS 3 隔离黑屏"
+              />
+              <template v-else>
+                <div :style="cell(0, 0, 54, 300)" data-region="A">
+                  <TargetDistanceBar
+                    :target-distance="state.targetDistance"
+                    :supervision-zone="state.supervisionZone"
+                    :mode="state.mode"
+                    :overspeed-warn="state.overspeedWarn"
+                    :brake-status="state.brakeStatus"
+                    :brake-warning-intensity="state.brakeWarningIntensity"
+                    :time-to-intervention="state.timeToIntervention"
+                    :current-speed="state.currentSpeed"
+                    :permitted-speed="state.permittedSpeed"
+                    :intervention-speed="state.interventionSpeed"
+                    :continuous-supervision="state.continuousSupervision"
+                  />
+                </div>
+                <div :style="cell(54, 0, 280, 300)" data-region="B">
+                  <SpeedGauge
+                    :current-speed="state.currentSpeed"
+                    :permitted-speed="state.permittedSpeed"
+                    :target-speed="state.targetSpeed"
+                    :warning-speed="state.warningSpeed"
+                    :intervention-speed="state.interventionSpeed"
+                    :level="state.level"
+                    :mode="state.mode"
+                    :supervision-zone="state.supervisionZone"
+                    :overspeed-warn="state.overspeedWarn"
+                    :brake-status="state.brakeStatus"
+                    :upcoming-events="nextTrackCondition"
+                    :position-meters="state.positionMeters"
+                    :lang="state.lang"
+                  />
+                </div>
+                <div :style="cell(334, 0, 244, 300)">
+                  <PlanningArea
+                    :level="state.level"
+                    :cab-signal="state.cabSignal"
+                    :carrier-freq="state.carrierFreq"
+                    :position-meters="state.positionMeters"
+                    :scale-meters="state.scaleMeters"
+                    :current-speed="state.currentSpeed"
+                    :permitted-speed="state.permittedSpeed"
+                    :target-speed="state.targetSpeed"
+                    :target-distance="state.targetDistance"
+                    :speed-segments="state.speedSegments"
+                    :gradients="state.gradients"
+                    :track-events="state.trackEvents"
+                    :continuous-supervision="state.continuousSupervision"
+                    :max-speed="state.maxSpeed"
+                    :service-deceleration="state.serviceDeceleration"
+                  />
+                </div>
+                <div
+                  class="dmi-cell dmi-region u-text-12 dmi-num"
+                  :style="cell(0, 300, 54, 27)"
+                  data-region="C8"
+                >
+                  {{ state.level }}
+                </div>
+                <div
+                  class="dmi-cell dmi-region"
+                  :style="cell(0, 327, 54, 27)"
+                  data-region="C9"
+                >
+                  <BrakeStatusIcon
+                    :status="state.brakeStatus"
+                    :release-allowed="state.brakeReleaseAllowed"
+                  />
+                </div>
+                <div
+                  v-for="(name, i) in ['C5', 'C6', 'C7']"
+                  :key="name"
+                  class="dmi-cell"
+                  :style="cell(54 + i * 35, 300, 35, 54)"
+                  :data-region="name"
+                />
+                <button
+                  class="dmi-cell dmi-region u-text-13 text-white text-center"
+                  :class="{ 'dmi-ack-flash': state.pendingAck }"
+                  :style="cell(159, 300, 70, 54)"
+                  data-region="C1"
+                  :disabled="
+                    !state.pendingAck ||
+                    (state.pendingAck === 'ACK_TR' &&
+                      state.currentSpeed > 0.1) ||
+                    (state.pendingAck === 'ACK_RELEASE' &&
+                      !state.brakeReleaseAllowed)
+                  "
+                  @click="controller.triggerFlashAck"
+                >
+                  {{ state.pendingAck ? state.pendingAckMessage : "" }}
+                </button>
+                <div
+                  v-for="(name, i) in ['C2', 'C3', 'C4']"
+                  :key="name"
+                  class="dmi-cell"
+                  :style="cell(229 + i * 35, 300, 35, 54)"
+                  :data-region="name"
+                />
+                <div
+                  class="dmi-cell dmi-region u-text-16 text-white"
+                  :style="cell(334, 300, 244, 50)"
+                  data-region="E6-E10"
+                >
+                  {{ state.stationName }}
+                </div>
+                <div
+                  class="dmi-cell"
+                  :style="cell(0, 354, 54, 36)"
+                  data-region="E3"
+                />
+                <div
+                  class="dmi-cell dmi-region"
+                  :class="{ 'dmi-ack-flash': state.emergencyMessage }"
+                  :style="cell(0, 390, 54, 30)"
+                  data-region="E4"
+                  :title="state.emergencyMessage"
+                >
+                  <svg
+                    v-if="state.emergencyMessage"
+                    viewBox="0 0 54 30"
+                    class="w-full h-full"
+                    aria-label="紧急消息"
+                  >
+                    <path
+                      d="M4 13H18V9L25 15L18 21V17H4ZM34 5H43L49 11V20L43 26H34L28 20V11Z"
+                      fill="#bf0002"
+                    />
+                    <path
+                      d="M38.5 9V18M38.5 21V23"
+                      stroke="#031122"
+                      stroke-width="3"
+                    />
+                  </svg>
+                </div>
+                <div
+                  class="dmi-cell dmi-region u-text-14 text-white"
+                  :style="cell(0, 420, 54, 30)"
+                  data-region="E5"
+                >
+                  {{ state.controlMethod }}
+                </div>
+                <div
+                  class="dmi-cell"
+                  :style="cell(0, 450, 54, 30)"
+                  data-region="E1"
+                />
+                <div
+                  class="dmi-cell"
+                  :style="cell(54, 354, 234, 100)"
+                  data-region="E19-E22"
+                >
+                  <div
+                    v-for="(msg, i) in visibleMessages"
+                    :key="msg.id"
+                    class="h-1/4 flex items-center px-[calc(4*var(--u))] gap-[calc(5*var(--u))] u-text-11"
+                    :class="
+                      msg.important
+                        ? 'text-[#dfdf00]'
+                        : i === 0 && state.messageScrollOffset === 0
+                          ? 'text-white'
+                          : 'text-[#969696]'
+                    "
+                    :title="msg.textZh"
+                  >
+                    <span class="dmi-num shrink-0">{{ msg.time }}</span><span
+                      class="truncate"
+                      >{{ state.lang === "zh" ? msg.textZh : msg.textEn }}</span
+                    >
                   </div>
-
-                  <!-- 右侧 D区: 水平运行计划区 + 顶部 D6 机车信号 (246 / 580 = 42.4138%) -->
-                  <div class="h-full" style="width: 42.4138%">
-                    <PlanningArea
-                      :level="state.level"
-                      :cab-signal="state.cabSignal"
-                      :carrier-freq="state.carrierFreq"
-                      :position-meters="state.positionMeters"
-                      :scale-meters="state.scaleMeters"
-                      :current-speed="state.currentSpeed"
-                      :permitted-speed="state.permittedSpeed"
-                      :target-speed="state.targetSpeed"
-                      :target-distance="state.targetDistance"
-                      :speed-segments="state.speedSegments"
-                      :gradients="state.gradients"
-                      :track-events="state.trackEvents"
+                </div>
+                <div
+                  class="dmi-cell dmi-region u-text-15 dmi-num text-white"
+                  :style="cell(54, 454, 234, 26)"
+                  data-region="E23"
+                >
+                  {{ currentKilometerText }}
+                </div>
+                <button
+                  class="dmi-cell dmi-region u-text-24"
+                  :style="cell(288, 354, 46, 63)"
+                  data-region="E24"
+                  aria-label="向上滚动"
+                  :disabled="state.messageScrollOffset === 0"
+                  @click="controller.scrollMessages('UP')"
+                >
+                  ↑
+                </button>
+                <button
+                  class="dmi-cell dmi-region u-text-24"
+                  :style="cell(288, 417, 46, 63)"
+                  data-region="E25"
+                  aria-label="向下滚动"
+                  :disabled="
+                    state.messageScrollOffset + 4 >= state.messages.length
+                  "
+                  @click="controller.scrollMessages('DOWN')"
+                >
+                  ↓
+                </button>
+                <div
+                  v-for="region in [
+                    { name: 'E11', x: 334, w: 49 },
+                    { name: 'E12', x: 383, w: 49 },
+                    { name: 'E13', x: 432, w: 49 },
+                    { name: 'E14', x: 481, w: 48.5 },
+                    { name: 'E15', x: 529.5, w: 48.5 },
+                  ]"
+                  :key="region.name"
+                  class="dmi-cell dmi-region u-text-22 text-white"
+                  :style="cell(region.x, 350, region.w, 50)"
+                  :data-region="region.name"
+                >
+                  <span
+                    v-if="
+                      region.name === 'E13' &&
+                      state.currentSpeed === 0 &&
+                      state.positionMeters > 24000
+                    "
+                    >{{
+                      state.platformSide === "LEFT"
+                        ? "⇐"
+                        : state.platformSide === "RIGHT"
+                          ? "⇒"
+                          : ""
+                    }}</span
+                  >
+                </div>
+                <div
+                  class="dmi-cell dmi-region flex-col u-text-12 text-white"
+                  :style="cell(334, 400, 65, 80)"
+                  data-region="E16a"
+                >
+                  <span>车次号</span
+                  ><span class="dmi-num mt-[calc(6*var(--u))]">{{
+                    state.trainNumber
+                  }}</span>
+                </div>
+                <div
+                  class="dmi-cell dmi-region"
+                  :style="cell(399, 400, 57, 40)"
+                  data-region="E16b1"
+                >
+                  <DmiIcon
+                    v-if="state.level === 'CTCS 3' && state.radioRegistered"
+                    name="RBC_OK"
+                    size="calc(30 * var(--u))"
+                  />
+                </div>
+                <div
+                  class="dmi-cell dmi-region"
+                  :style="cell(456, 400, 57, 40)"
+                  data-region="E16b2"
+                >
+                  <RbcStatusIcon
+                    v-if="state.level === 'CTCS 3'"
+                    :status="state.rbcStatus"
+                  />
+                </div>
+                <button
+                  class="dmi-cell dmi-region"
+                  :style="cell(399, 440, 57, 40)"
+                  data-region="E16c"
+                  aria-label="放大"
+                  :disabled="
+                    !state.continuousSupervision || state.scaleMeters === 8000
+                  "
+                  @click="controller.adjustScale('IN')"
+                >
+                  <DmiIcon name="ZOOM_IN" size="calc(32 * var(--u))" />
+                </button>
+                <button
+                  class="dmi-cell dmi-region"
+                  :style="cell(456, 440, 57, 40)"
+                  data-region="E16d"
+                  aria-label="缩小"
+                  :disabled="
+                    !state.continuousSupervision ||
+                    state.scaleMeters ===
+                      (state.level === 'CTCS 3' ? 32000 : 16000)
+                  "
+                  @click="controller.adjustScale('OUT')"
+                >
+                  <DmiIcon name="ZOOM_OUT" size="calc(32 * var(--u))" />
+                </button>
+                <div
+                  class="dmi-cell dmi-region flex-col u-text-10 text-white dmi-num"
+                  :style="cell(513, 400, 65, 80)"
+                  data-region="E17"
+                >
+                  <span>{{ clockText }}</span><span
+                    class="mt-[calc(6*var(--u))]"
+                    >{{ dateText }}</span
+                  >
+                </div>
+                <div
+                  :style="cell(578, 0, 62, 480)"
+                  data-region="F"
+                  class="flex flex-col"
+                >
+                  <button
+                    v-for="(label, i) in softkeyLabels"
+                    :key="i"
+                    class="dmi-btn flex-1 u-text-14 text-white"
+                    :data-testid="`f${i + 1}`"
+                    :disabled="!softkeyEnabled[i]"
+                    @click="controller.handleSoftkey(i + 1)"
+                  >
+                    {{ label }}
+                  </button>
+                </div>
+                <div :style="cell(0, 0, 578, 480)" class="pointer-events-none">
+                  <div class="pointer-events-auto">
+                    <DmiModal
+                      :modal="state.activeModal"
+                      :state="state"
+                      :confirm-enabled="softkeyEnabled[5]"
+                      @close="controller.closeModal"
+                      @open="state.activeModal = $event"
+                      @mode="controller.requestModeChange"
+                      @level="controller.requestLevelChange"
+                      @brake-test="controller.runBrakeTest"
+                      @confirm="controller.confirmModal"
+                      @train-data="controller.saveTrainData"
+                      @identity="controller.saveIdentity"
+                      @carrier="controller.saveCarrier"
+                      @rbc="controller.saveRbc"
                     />
                   </div>
                 </div>
-
-                <!-- 底部 E区: 监控信息区 (580 × 130 = 27.0833%) -->
-                <!-- 严格对照 TB/T 3569-2021 7.6 & CR400BF 图 8: E1(54) + E2~E11(280) + E12~E20(246) = 580 -->
-                <div class="w-full flex" style="height: 27.0833%">
-                  <!-- E1 (54 / 580 = 9.3103%): 左下角控车方式 (机控 / 人控) 与制动状态 -->
-                  <div class="h-full dmi-cell flex flex-col items-center justify-between py-[calc(8*var(--u))]" style="width: 9.3103%">
-                    <div class="h-[calc(32*var(--u))] flex items-center justify-center">
-                      <DmiIcon v-if="state.atpStatus === 'FAULT'" name="ATP_FAULT" size="calc(24 * var(--u))" />
-                    </div>
-                    <span class="u-text-14 font-bold text-white tracking-wider">
-                      {{ state.controlMethod }}
-                    </span>
-                    <div class="h-[calc(10*var(--u))]" />
-                  </div>
-
-                  <!-- E2~E11 (280 / 580 = 48.2759%): 4行文本消息 + 右侧上下实心箭头 + 底部公里标 -->
-                  <div class="h-full dmi-cell flex flex-col" style="width: 48.2759%">
-                    <!-- 上部: 文本区 + 上下翻页箭头 (104 / 130 = 80%) -->
-                    <div class="w-full flex" style="height: 80%">
-                      <!-- 4行文本消息 (最新一条高亮白色，其余灰色，符合 6.3.2 & 图 8!) -->
-                      <div class="flex-1 h-full flex flex-col justify-around px-[calc(6*var(--u))] py-[calc(3*var(--u))] overflow-hidden">
-                        <div
-                          v-for="(msg, i) in visibleMessages"
-                          :key="msg.id"
-                          class="flex items-center gap-[calc(6*var(--u))] leading-tight truncate"
-                        >
-                          <span
-                            class="dmi-num u-text-11 shrink-0"
-                            :class="i === 0 && state.messageScrollOffset === 0 ? 'text-white' : 'text-[#969696]'"
-                          >
-                            {{ msg.time }}
-                          </span>
-                          <span
-                            class="u-text-11 truncate"
-                            :class="
-                              msg.important
-                                ? 'text-[#dfdf00] font-bold'
-                                : i === 0 && state.messageScrollOffset === 0
-                                  ? 'text-white font-medium'
-                                  : 'text-[#969696]'
-                            "
-                          >
-                            {{ state.lang === 'zh' ? msg.textZh : msg.textEn }}
-                          </span>
-                        </div>
-                      </div>
-
-                      <!-- E10/E11 上下白色实心翻页箭头 (宽 36px) -->
-                      <div class="w-[calc(36*var(--u))] h-full flex flex-col border-l border-[#2a3f5e]">
-                        <button
-                          class="flex-1 flex items-center justify-center hover:bg-[#0b203d] active:bg-[#041022] cursor-pointer"
-                          title="向上翻页"
-                          @click="scrollMessages('UP')"
-                        >
-                          <svg class="w-[calc(18*var(--u))] h-[calc(26*var(--u))]" viewBox="0 0 20 28" fill="none">
-                            <path d="M10 3L18 13H13V25H7V13H2L10 3Z" :fill="state.messageScrollOffset > 0 ? '#ffffff' : '#555555'" />
-                          </svg>
-                        </button>
-                        <button
-                          class="flex-1 flex items-center justify-center hover:bg-[#0b203d] active:bg-[#041022] cursor-pointer border-t border-[#2a3f5e]/60"
-                          title="向下翻页"
-                          @click="scrollMessages('DOWN')"
-                        >
-                          <svg class="w-[calc(18*var(--u))] h-[calc(26*var(--u))]" viewBox="0 0 20 28" fill="none">
-                            <path d="M10 25L2 15H7V3H13V15H18L10 25Z" :fill="state.messageScrollOffset + 4 < state.messages.length ? '#ffffff' : '#555555'" />
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-
-                    <!-- 底部公里标 (26 / 130 = 20%, 如 K7 + 900 居中白色粗体，还原图 8!) -->
-                    <div
-                      class="w-full flex items-center justify-center border-t border-[#2a3f5e]/70"
-                      style="height: 20%"
-                    >
-                      <span class="dmi-num u-text-15 font-bold text-white tracking-wider">
-                        {{ currentKilometerText }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <!-- E12~E20 (246 / 580 = 42.4138%): 车次号 | RBC天线+H图标 & (+/-)缩放镜 | 时间日期 -->
-                  <div class="h-full dmi-cell flex" style="width: 42.4138%">
-                    <!-- 左列: 车次号 (31%) -->
-                    <div class="h-full flex flex-col items-center justify-center px-[calc(4*var(--u))] gap-[calc(4*var(--u))]" style="width: 31%">
-                      <span class="u-text-11 text-[#c3c3c3]">车次号</span>
-                      <span class="dmi-num u-text-13 font-bold text-white tracking-tight">{{ state.trainNumber }}</span>
-                      <span class="dmi-num u-text-9 text-[#969696]">{{ state.driverId }}</span>
-                    </div>
-
-                    <!-- 中列: 上排无线/轨道联络图标 + 下排放大镜(+)(-)缩放按钮 (38%) -->
-                    <div class="h-full flex flex-col justify-between py-[calc(8*var(--u))] px-[calc(2*var(--u))]" style="width: 38%">
-                      <!-- 上排: ((Y)) 无线连接 + H 联络状态 -->
-                      <div class="flex items-center justify-around">
-                        <div class="w-[calc(32*var(--u))] h-[calc(30*var(--u))] flex items-center justify-center" title="无线通信状态 (RBC/GSM-R)">
-                          <DmiIcon :name="rbcIconName" size="calc(28 * var(--u))" />
-                        </div>
-                        <div class="w-[calc(28*var(--u))] h-[calc(28*var(--u))] flex items-center justify-center" title="列控设备联络状态">
-                          <DmiIcon name="TRACK_SWITCH" size="calc(24 * var(--u))" />
-                        </div>
-                      </div>
-
-                      <!-- 下排: D区比例尺 (+) (-) 圆形放大镜按钮 (与 CR400BF 图8 位置完全一致!) -->
-                      <div class="flex items-center justify-around">
-                        <button
-                          class="w-[calc(32*var(--u))] h-[calc(32*var(--u))] rounded flex items-center justify-center hover:bg-[#0e2647] active:scale-95 cursor-pointer"
-                          title="放大 D区比例尺 (缩小距离量程)"
-                          @click="adjustScale('IN')"
-                        >
-                          <DmiIcon name="ZOOM_IN" size="calc(28 * var(--u))" />
-                        </button>
-                        <button
-                          class="w-[calc(32*var(--u))] h-[calc(32*var(--u))] rounded flex items-center justify-center hover:bg-[#0e2647] active:scale-95 cursor-pointer"
-                          title="缩小 D区比例尺 (扩大距离量程)"
-                          @click="adjustScale('OUT')"
-                        >
-                          <DmiIcon name="ZOOM_OUT" size="calc(28 * var(--u))" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <!-- 右列: 时间日期 (31%) -->
-                    <div class="h-full flex flex-col items-center justify-center px-[calc(3*var(--u))] gap-[calc(4*var(--u))]" style="width: 31%">
-                      <span class="u-text-11 text-[#c3c3c3]">时间日期</span>
-                      <span class="dmi-num u-text-12 font-bold text-white">{{ clockText }}</span>
-                      <span class="dmi-num u-text-11 text-[#c3c3c3]">{{ dateText }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- ===== 右侧 F区: 竖排 F1~F8 标准软键 (60 × 480 = 9.375%, 每键 60 × 60) ===== -->
-              <div class="h-full flex flex-col bg-black" style="width: 9.375%">
-                <button
-                  v-for="(label, idx) in softkeyLabels"
-                  :key="idx"
-                  class="dmi-btn flex-1 w-full flex items-center justify-center px-[calc(2*var(--u))] text-center"
-                  :disabled="!label"
-                  @click="handleSoftkey(idx + 1)"
-                >
-                  <span
-                    class="u-text-15 font-bold tracking-wider leading-tight"
-                    :class="
-                      label === '返回' || label === 'Back'
-                        ? 'text-[#dfdf00]'
-                        : idx === 7 && state.pendingAck
-                          ? 'text-[#dfdf00]'
-                          : 'text-white'
-                    "
-                  >
-                    {{ label }}
-                  </span>
-                </button>
-              </div>
+              </template>
             </div>
-
-            <!-- 屏内标准输入/设置弹窗 -->
-            <DmiModal
-              :modal="state.activeModal"
-              :state="state"
-              @close="state.activeModal = null"
-              @open="state.activeModal = $event"
-              @mode="requestModeChange"
-              @level="requestLevelChange"
-              @brake-test="runBrakeTest"
-              @message="pushMessage"
-            />
-          </div>
-
-          <!-- 300T 硬件外框右侧配对 F1~F8 物理按键列 (与屏内 F1~F8 逐行对齐!) -->
-          <div
-            v-if="state.showBezel"
-            class="flex flex-col justify-between py-1"
-            :style="{ height: `${screenHeight}px` }"
-          >
-            <button
-              v-for="idx in 8"
-              :key="'hwf' + idx"
-              class="w-9 flex-1 my-[2px] rounded bg-gradient-to-b from-[#3a424e] to-[#242a33] hover:from-[#475160] hover:to-[#2d3440] active:translate-y-[1px] border border-black/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] text-[10px] font-bold text-slate-200 cursor-pointer flex items-center justify-center"
-              :title="`硬件功能键 F${idx}`"
-              @click="handleSoftkey(idx)"
+            <div
+              v-if="state.showBezel"
+              class="flex flex-col w-9"
+              :style="{ height: `${screenHeight}px` }"
             >
-              F{{ idx }}
+              <button
+                v-for="i in 8"
+                :key="i"
+                class="flex-1 m-0.5 rounded bg-slate-700 text-xs text-white border border-black"
+                :aria-label="`硬件 F${i}`"
+                :disabled="!softkeyEnabled[i - 1]"
+                @click="controller.handleSoftkey(i)"
+              >
+                F{{ i }}
+              </button>
+            </div>
+          </div>
+          <div v-if="state.showBezel" class="flex gap-1 pt-2">
+            <button
+              v-for="k in hardKeys"
+              :key="k[0]"
+              class="flex-1 bg-slate-700 text-white text-[10px] py-1.5 rounded border border-black"
+              @click="hard(k[0])"
+            >
+              {{ k[1] }}
             </button>
           </div>
         </div>
-
-        <!-- 外框底部固定物理功能键 (附录 B.1.2.3) -->
-        <div
-          v-if="state.showBezel"
-          class="w-full flex items-center justify-between gap-1.5 pt-2.5 px-0.5"
-        >
-          <button
-            v-for="k in bottomHardKeys"
-            :key="k.id"
-            class="flex-1 py-1.5 rounded bg-gradient-to-b from-[#363d48] to-[#232830] hover:from-[#434b59] hover:to-[#2b313b] active:translate-y-[1px] border border-black/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] text-[10px] font-medium text-slate-200 cursor-pointer"
-            @click="handleHardKey(k.id)"
-          >
-            {{ k.label }}
-          </button>
-        </div>
       </div>
     </main>
-
-    <!-- 右侧可折叠仿真控制台 -->
     <SimControlPanel
       v-if="state.showControlPanel"
       :state="state"
-      @scenario="simulateScenario"
-      @eb="triggerEmergencyBrake"
-      @release="releaseBrake"
-      @ack="triggerFlashAck"
-      @zoom="adjustScale"
+      @scenario="controller.simulateScenario"
+      @eb="controller.triggerEmergencyBrake"
+      @release="controller.releaseBrake"
+      @ack="controller.triggerFlashAck"
+      @zoom="controller.adjustScale"
+      @auto-drive="controller.setAutoDrive"
+      @throttle="controller.setThrottle"
+      @mode="controller.requestModeChange"
+      @rbc="controller.setRbcStatus"
+      @atp="controller.setAtpStatus"
+      @cab-signal="controller.setCabSignal"
+      @brake-test="controller.runBrakeTest"
     />
   </div>
 </template>

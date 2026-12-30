@@ -1,0 +1,91 @@
+[
+  {
+    "name": "F7 releases moving TR emergency brake",
+    "defect": true,
+    "speed": 296,
+    "mode": "TR",
+    "brake": "NONE",
+    "ack": "ACK_TR"
+  },
+  {
+    "name": "TR acknowledgement enters PT before standstill",
+    "defect": true,
+    "speed": 296,
+    "mode": "PT",
+    "brake": "NONE"
+  },
+  {
+    "name": "Selecting FS clears emergency brake",
+    "defect": true,
+    "brake": "NONE",
+    "ack": "ACK_RELEASE"
+  },
+  {
+    "name": "Zero permission does not trigger brake at 80km/h beyond stop target",
+    "defect": true,
+    "permitted": 0,
+    "speed": 79.98740000000001,
+    "brake": "NONE",
+    "mode": "FS"
+  },
+  {
+    "name": "Standby accepts traction and moves without supervision",
+    "defect": true,
+    "speed": 24.27271806792933,
+    "permitted": 0,
+    "brake": "NONE"
+  },
+  {
+    "name": "New mode request overwrites TR acknowledgement",
+    "defect": true,
+    "mode": "OS",
+    "brake": "EB",
+    "ack": null
+  },
+  {
+    "name": "Startup bypasses train data via MODE menu FS",
+    "defect": true,
+    "mode": "FS",
+    "hasTrainData": false
+  },
+  {
+    "name": "Approach stop auto-drive completion after 1200 simulated seconds",
+    "defect": true,
+    "position": 23331.955638973704,
+    "speed": 0,
+    "permitted": 80,
+    "targetDistance": 1868,
+    "brake": "EB",
+    "ack": "ACK_RELEASE"
+  },
+  {
+    "name": "RSM reachable during full automatic run",
+    "defect": true,
+    "zones": [
+      "CSM",
+      "TSM"
+    ],
+    "completedLoops": 3,
+    "finalPosition": 19028.05229537623,
+    "finalSpeed": 149.6468601277361
+  },
+  {
+    "name": "Baseline automatic run completes without emergency brake",
+    "defect": false,
+    "firstEb": null,
+    "completedLoops": 3,
+    "finalPosition": 19028.05229537623,
+    "finalSpeed": 149.6468601277361,
+    "permitted": 160,
+    "throttle": 26,
+    "brake": "NONE"
+  },
+  {
+    "name": "CTCS 3 RBC loss and ATP fault have no supervision effect",
+    "defect": true,
+    "before": 350,
+    "after": 350,
+    "mode": "FS",
+    "brake": "NONE"
+  }
+]

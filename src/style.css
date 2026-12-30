@@ -42,7 +42,11 @@ body,
 .cab-bg-industrial {
   background-color: #090d14;
   background-image:
-    radial-gradient(circle at 50% 45%, rgba(28, 45, 72, 0.34) 0%, rgba(6, 9, 14, 0.96) 76%),
+    radial-gradient(
+      circle at 50% 45%,
+      rgba(28, 45, 72, 0.34) 0%,
+      rgba(6, 9, 14, 0.96) 76%
+    ),
     repeating-linear-gradient(
       90deg,
       rgba(255, 255, 255, 0.015) 0px,
@@ -68,7 +72,7 @@ body,
 }
 
 /*
- * 严格固定 4:3 (640 × 480) 标准坐标系 + 分辨率自适应矢量缩放
+ * 固定 4:3 (640 × 480) 标准坐标系 + 分辨率自适应矢量缩放
  * 6.4.1 字体规定：数字及字符采用 Arial，汉字采用宋体 (SimSun)
  */
 .dmi-screen {
@@ -136,26 +140,88 @@ body,
   cursor: not-allowed;
 }
 
+.dmi-region {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.dmi-input {
+  background: #031122;
+  border: 1px solid #969696;
+  color: white;
+  padding: calc(5 * var(--u));
+  user-select: text;
+}
+.dmi-input:focus {
+  outline: calc(2 * var(--u)) solid #dfdf00;
+}
+.dmi-cell:disabled {
+  color: #555555;
+  cursor: not-allowed;
+}
+.dmi-dialog {
+  position: relative;
+}
+
 /* 随分辨率等比缩放的字号体系 (映射 640×480 基准像素) */
-.u-text-9  { font-size: calc(9 * var(--u)); line-height: 1.1; }
-.u-text-10 { font-size: calc(10 * var(--u)); line-height: 1.15; }
-.u-text-11 { font-size: calc(11 * var(--u)); line-height: 1.15; }
-.u-text-12 { font-size: calc(12 * var(--u)); line-height: 1.2; }
-.u-text-13 { font-size: calc(13 * var(--u)); line-height: 1.2; }
-.u-text-14 { font-size: calc(14 * var(--u)); line-height: 1.2; }
-.u-text-15 { font-size: calc(15 * var(--u)); line-height: 1.2; }
-.u-text-16 { font-size: calc(16 * var(--u)); line-height: 1.15; }
-.u-text-18 { font-size: calc(18 * var(--u)); line-height: 1.1; }
-.u-text-20 { font-size: calc(20 * var(--u)); line-height: 1.1; }
-.u-text-22 { font-size: calc(22 * var(--u)); line-height: 1.05; }
-.u-text-24 { font-size: calc(24 * var(--u)); line-height: 1.05; }
+.u-text-9 {
+  font-size: calc(9 * var(--u));
+  line-height: 1.1;
+}
+.u-text-10 {
+  font-size: calc(10 * var(--u));
+  line-height: 1.15;
+}
+.u-text-11 {
+  font-size: calc(11 * var(--u));
+  line-height: 1.15;
+}
+.u-text-12 {
+  font-size: calc(12 * var(--u));
+  line-height: 1.2;
+}
+.u-text-13 {
+  font-size: calc(13 * var(--u));
+  line-height: 1.2;
+}
+.u-text-14 {
+  font-size: calc(14 * var(--u));
+  line-height: 1.2;
+}
+.u-text-15 {
+  font-size: calc(15 * var(--u));
+  line-height: 1.2;
+}
+.u-text-16 {
+  font-size: calc(16 * var(--u));
+  line-height: 1.15;
+}
+.u-text-18 {
+  font-size: calc(18 * var(--u));
+  line-height: 1.1;
+}
+.u-text-20 {
+  font-size: calc(20 * var(--u));
+  line-height: 1.1;
+}
+.u-text-22 {
+  font-size: calc(22 * var(--u));
+  line-height: 1.05;
+}
+.u-text-24 {
+  font-size: calc(24 * var(--u));
+  line-height: 1.05;
+}
 
 /* 7.4 C1区 黄色闪烁边框 (1Hz) */
 @keyframes dmi-flash-border {
-  0%, 49.9% {
+  0%,
+  49.9% {
     box-shadow: inset 0 0 0 max(2px, calc(2.5 * var(--u))) var(--dmi-yellow);
   }
-  50%, 100% {
+  50%,
+  100% {
     box-shadow: inset 0 0 0 max(2px, calc(2.5 * var(--u))) transparent;
   }
 }
@@ -165,8 +231,14 @@ body,
 }
 
 @keyframes dmi-signal-blink {
-  0%, 49.9% { opacity: 1; }
-  50%, 100% { opacity: 0.16; }
+  0%,
+  49.9% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.16;
+  }
 }
 
 .dmi-lamp-flash {
